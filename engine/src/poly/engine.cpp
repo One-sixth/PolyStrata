@@ -27,6 +27,8 @@
 #include "mmq.hpp"
 #include "qwen35.hpp"
 #include "runtime.hpp"
+#include "strata/kernels/cvec.hpp"
+
 #include "split_plan.hpp"
 #include "strata/poly/cold_budget.hpp"
 #include "strata/poly/cpu_topology.hpp"
@@ -2874,6 +2876,13 @@ std::unique_ptr<Engine> Engine::open(const Options& o) {
         e->end_ = last ? -1 : starts[k + 1];
         e->split_ = true;
         ck(cudaSetDevice(device_at(swap ? 1 - (int) k : (int) k, devices)), "cudaSetDevice");
+        // Every stage's device needs the control vector tables before graphs are captured on it.
+        if (strata::kernels::cvec().loaded()) {
+            std::string cvec_err;
+            if (!strata::kernels::cvec_replicate(cvec_err))
+                throw std::runtime_error("card " + std::to_string(k) + ": control vector: " + cvec_err);
+        }
+
         try {
             e->load(so);
         } catch (const std::runtime_error& err) {
